@@ -14,6 +14,7 @@ Bu sayfa uygulamanın nasıl çalıştığını, dosyalarını nerede tuttuğunu
 - [Kesinti ve yeniden deneme mantığı](#kesinti-ve-yeniden-deneme-mantığı)
 - [Önizleme](#önizleme)
 - [Uygulama güncellemesi](#uygulama-güncellemesi)
+- [Linux ve macOS desteği](#linux-ve-macos-desteği)
 - [Kaynaktan çalıştırma](#kaynaktan-çalıştırma)
 - [Kaynaktan derleme](#kaynaktan-derleme)
 - [Depo yapısı](#depo-yapısı)
@@ -204,6 +205,28 @@ açılış (veya Ayarlar → denetle)
 - Kaynaktan çalışırken (`FROZEN` değilken) exe değiştirilmez; güncelleme düğmesi sürüm sayfasını açar.
 - Test için `VMI_RELEASE_API` ortam değişkeniyle sürüm bilgisinin alınacağı adres değiştirilebilir (ör. yerel bir sunucu).
 - **Yayınlama:** her sürümde Release'e hem `VideoMuzikIndirici.exe` hem de `VideoMuzikIndirici.exe.sha256` yüklenmelidir; `build.bat` ikisini de üretir. Sürüm etiketi `vX.Y.Z` biçiminde olmalı ve `core.py` içindeki `APP_VERSION` ile aynı olmalıdır.
+
+## Linux ve macOS desteği
+
+Kod tek; platform farkları `core.py` başındaki `IS_WIN` / `IS_MAC` / `IS_LINUX` bayraklarıyla yönetilir. Kullanıcı kurulumu için [Linux ve macOS Kurulumu](KURULUM-LINUX-MACOS.md).
+
+| Konu | Windows | Linux | macOS |
+|---|---|---|---|
+| Dağıtım | PyInstaller tek dosyalık exe | `install-linux.sh` (Python sanal ortamı) | `install-macos.sh` (Python sanal ortamı + `.app` paketi) |
+| Ayarlar | `%APPDATA%\VideoMuzikIndirici` | `~/.config/VideoMuzikIndirici` (XDG) | `~/Library/Application Support/VideoMuzikIndirici` |
+| Otomatik araç klasörü | `%LOCALAPPDATA%\VideoMuzikIndirici\bin` | `~/.local/share/VideoMuzikIndirici/bin` | `…/Application Support/VideoMuzikIndirici/bin` |
+| yt-dlp | `yt-dlp.exe` (PATH, winget, otomatik indirme) | sanal ortamdaki pip paketi (yoksa `yt-dlp_linux` indirilir) | sanal ortamdaki pip paketi (yoksa `yt-dlp_macos`) |
+| ffmpeg | otomatik indirilir (yt-dlp/FFmpeg-Builds) | dağıtım paketi (yoksa linux64/linuxarm64 derlemesi indirilir) | Homebrew |
+| yt-dlp güncelleme | `yt-dlp -U`, sonra winget | `yt-dlp -U`, sonra sanal ortamda `pip install -U` | aynı (veya `brew upgrade`) |
+| İndirme iptali | `taskkill /T` (süreç ağacı) | yt-dlp yeni süreç grubunda başlar; `killpg` ile ffmpeg dahil sonlanır | Linux ile aynı |
+| Uyku engelleme | `SetThreadExecutionState` | `systemd-inhibit` | `caffeinate -i` |
+| Dosya açma / klasörde gösterme | `os.startfile`, `explorer /select` | `xdg-open` (klasörü açar) | `open`, `open -R` |
+| İkonlar | Segoe Fluent / MDL2 yazı tipi | `icons/` klasöründeki Lucide SVG'leri (ISC) | Lucide SVG |
+| Uygulama güncellemesi | exe indirilir, SHA-256 doğrulanır, yer değiştirilir | kurulum betiği `--guncelle` ile çalıştırılır, başlatıcıyla yeniden açılır | Linux ile aynı |
+
+**Betikle güncelleme:** Başlatıcı (`~/.local/bin/video-muzik-indirici` ya da `.app` içindeki `Contents/MacOS/video-muzik-indirici`) uygulamaya iki ortam değişkeni verir: `VMI_KURULUM_BETIGI` (kurulu betiğin yolu) ve `VMI_BASLATICI` (başlatıcının yolu). Bunlar varsa `core.self_update_mode()` `"installer"` döner. "Şimdi güncelle", `bash <betik> --guncelle --surum <etiket>` komutunu çalıştırır; betik yeni sürümü indirir, uygulama klasörünü **bütün olarak** değiştirir (çalışan betik eski dosyadan okumaya devam eder), pip paketlerini günceller. Ardından uygulama başlatıcıyla `--guncellendi` bağımsız değişkeniyle yeniden başlatılır.
+
+**Sürekli test:** `.github/workflows/kurulum-testi.yml`, her değişiklikte Ubuntu 22.04, Ubuntu 24.04 ve macOS makinelerinde betikleri gözetimsiz çalıştırır, kurulan uygulamayı `tools/kurulum_testi.py` ile sınar (araçlar, gerçek indirme, iptalde süreç grubunun sonlanması, pencerenin açılması ve ekran görüntüsü), ardından güncelleme ve kaldırma kiplerini dener.
 
 ## Kaynaktan çalıştırma
 

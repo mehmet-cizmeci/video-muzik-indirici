@@ -74,7 +74,7 @@ Bu, içeriğe ve bulunduğunuz ülkenin yasalarına bağlıdır. Kendi videolar�
 
 ### Mac veya Linux'ta çalışır mı?
 
-Hazır exe yalnızca Windows içindir. Kaynak kod Python ve Qt (PySide6) ile yazıldığı için büyük ölçüde taşınabilirdir; ancak otomatik kurulum, uyku engelleme gibi bazı özellikler Windows'a özgüdür ve diğer sistemlerde test edilmemiştir.
+Evet. Windows'ta tek bir `.exe` kullanılır; **Linux ve macOS'ta tek komutluk kurulum betiği** vardır. Betik gereken her şeyi kurar, uygulamayı uygulama menüsüne (Linux) veya Launchpad'e (macOS) ekler. Uygulama kendini her üç sistemde de güncelleyebilir. Ayrıntılar: [Linux ve macOS Kurulumu](KURULUM-LINUX-MACOS.md).
 
 ---
 

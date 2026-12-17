@@ -18,7 +18,7 @@ import threading
 import time
 
 APP_NAME = "Video Müzik İndirici"
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.2.0"
 APP_URL = "https://github.com/mehmet-cizmeci/video-muzik-indirici"
 IS_WIN = os.name == "nt"
 IS_MAC = sys.platform == "darwin"
@@ -137,7 +137,9 @@ def find_exe(name):
     else:
         # Finder/menüden açılan uygulamaların PATH'i kısadır; Homebrew ve yerel klasörlere de bak
         candidates += [os.path.join(d, fn) for d in ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin",
-                                                     os.path.expanduser("~/.local/bin"))]
+                                                     os.path.expanduser("~/.local/bin"),
+                                                     # Homebrew paketi kurup /usr/local/bin'e bağlayamadıysa
+                                                     "/opt/homebrew/opt/ffmpeg/bin", "/usr/local/opt/ffmpeg/bin")]
     for c in candidates:
         if os.path.isfile(c) and (IS_WIN or os.access(c, os.X_OK)):
             return c

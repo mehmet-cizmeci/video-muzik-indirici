@@ -99,7 +99,7 @@ jobs:
           B="$HOME/Applications/Video Muzik Indirici.app/Contents/MacOS/video-muzik-indirici"
           eval "$(grep '^export ' "$B")"
           A="$HOME/Library/Application Support/VideoMuzikIndirici/kurulum"
-          "$A/venv/bin/python" tools/kurulum_testi.py "$A/uygulama" "ekran-macos.png"
+          "$A/venv/bin/python" tools/kurulum_testi.py "$A/uygulama" "ekran-${{ matrix.os }}.png"
 
       - name: Güncelleme kipi (uygulama içi "Şimdi güncelle")
         run: bash "$HOME/Library/Application Support/VideoMuzikIndirici/kurulum/uygulama/install-macos.sh" --guncelle --kaynak "$GITHUB_WORKSPACE"
@@ -117,6 +117,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ekran-macos
+          name: ekran-${{ matrix.os }}
           path: ekran-*.png
           if-no-files-found: ignore

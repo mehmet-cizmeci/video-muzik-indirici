@@ -1,5 +1,23 @@
 # Değişiklik Günlüğü
 
+## [2.2.0] — 2026-12-17
+
+Linux ve macOS desteği.
+
+### Yeni
+- **Linux kurulum betiği** (`install-linux.sh`): tek komutla kurulum. Ubuntu/Debian/Mint (apt), Fedora (dnf), Arch (pacman), openSUSE (zypper); yalnızca eksik sistem paketlerini kurar (sudo şifresi yalnızca bir şey eksikse istenir), uygulamayı Python sanal ortamına kurar, uygulama menüsüne simgesiyle ekler ve `video-muzik-indirici` komutunu oluşturur
+- **macOS kurulum betiği** (`install-macos.sh`): Homebrew ile Python ve ffmpeg, `~/Applications`'a simgeli `.app` paketi (Launchpad'de görünür); Apple Silicon ve Intel
+- Linux ve macOS'ta da **uygulama içinden güncelleme**: "Şimdi güncelle" kurulum betiğini güncelleme kipinde çalıştırır ve uygulamayı yeniden başlatır
+- Betiklerde `--guncelle`, `--kaldir`, `--surum`, `--evet` seçenekleri
+- Her değişiklikte Ubuntu 22.04 / 24.04 ve macOS (Intel ve Apple Silicon) üzerinde otomatik kurulum testi
+
+### Değişen
+- Ayarlar ve araç klasörleri platforma uygun yerlerde: Linux `~/.config` ve `~/.local/share`, macOS `~/Library/Application Support`
+- Linux/macOS'ta ikonlar açık kaynak Lucide setinden (SVG) çizilir; Windows'taki görünüm değişmedi
+- yt-dlp güncellemesi Linux/macOS'ta sanal ortamda pip veya Homebrew ile yapılır
+- İndirme iptalinde yt-dlp'nin başlattığı ffmpeg dahil tüm alt süreçler sonlandırılır (Linux/macOS)
+- Uyku engelleme Linux'ta `systemd-inhibit`, macOS'ta `caffeinate` ile
+
 ## [2.1.0] — 2026-11-23
 
 Her cihazda görüntülü oynayan videolar ve MP4 dönüştürücü.

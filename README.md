@@ -4,15 +4,15 @@
 
 # Video Müzik İndirici
 
-**YouTube ve 1000'den fazla siteden video ve müzik indirmek için modern, Türkçe bir Windows uygulaması.**
+**YouTube ve 1000'den fazla siteden video ve müzik indirmek için modern, Türkçe bir masaüstü uygulaması — Windows, Linux ve macOS.**
 
 İndirmeden önce **izleyin ve dinleyin**, formatı ve kaliteyi seçin, arka planda indirin. Uygulama kendini GitHub'dan **otomatik günceller**.
-[yt-dlp](https://github.com/yt-dlp/yt-dlp) ve [FFmpeg](https://ffmpeg.org/) üzerine kuruludur; kurulum gerektirmez, tek bir `.exe` dosyasıdır.
+[yt-dlp](https://github.com/yt-dlp/yt-dlp) ve [FFmpeg](https://ffmpeg.org/) üzerine kuruludur. Windows'ta kurulum gerektirmeyen tek bir `.exe`, Linux ve macOS'ta tek komutluk kurulum betiği.
 
 [![Son sürüm](https://img.shields.io/github/v/release/mehmet-cizmeci/video-muzik-indirici?label=s%C3%BCr%C3%BCm)](https://github.com/mehmet-cizmeci/video-muzik-indirici/releases/latest)
 [![İndirme](https://img.shields.io/github/downloads/mehmet-cizmeci/video-muzik-indirici/total?label=indirme)](https://github.com/mehmet-cizmeci/video-muzik-indirici/releases)
 [![Lisans: MIT](https://img.shields.io/badge/lisans-MIT-green.svg)](LICENSE)
-![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-blue)
+![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)
 
 **[⬇ Son sürümü indir](https://github.com/mehmet-cizmeci/video-muzik-indirici/releases/latest)** ·
 [Kullanım Kılavuzu](docs/KULLANIM-KILAVUZU.md) ·
@@ -63,6 +63,8 @@
 
 ## Hızlı başlangıç
 
+### Windows
+
 1. **[Releases](https://github.com/mehmet-cizmeci/video-muzik-indirici/releases/latest)** sayfasından `VideoMuzikIndirici.exe` dosyasını indirin.
 2. Dosyayı istediğiniz bir klasöre (örneğin Masaüstü) koyup çift tıklayın.
 3. İlk açılışta yt-dlp ve FFmpeg bilgisayarda yoksa otomatik indirilir (~140 MB, bir kereliğine).
@@ -73,6 +75,28 @@
 
 > [!TIP]
 > **1.x sürümünden geçiş:** 1.0.0 kendini güncelleyemez; son sürümü bir kez elle indirip eski exe'nin yerine koyun. Ayarlarınız ve yarım kalan indirmeleriniz korunur. Bundan sonraki sürümler otomatik gelir.
+
+### Linux
+
+Terminali açın (Ctrl+Alt+T) ve yapıştırın:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mehmet-cizmeci/video-muzik-indirici/main/install-linux.sh | bash
+```
+
+Betik eksik sistem paketlerini (Python, ffmpeg) kurar, uygulamayı indirir ve **uygulama menüsüne** ekler. Ubuntu, Debian, Mint, Fedora, Arch, openSUSE desteklenir.
+
+### macOS
+
+Terminal'i açın ve yapıştırın:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mehmet-cizmeci/video-muzik-indirici/main/install-macos.sh | bash
+```
+
+Betik Homebrew ile Python ve ffmpeg'i kurar, uygulamayı **Launchpad**'e ekler (Apple Silicon ve Intel).
+
+Ayrıntılar, güncelleme ve kaldırma: **[🐧🍎 Linux ve macOS Kurulumu](docs/KURULUM-LINUX-MACOS.md)**
 
 ## Kısaca kullanım
 
@@ -149,9 +173,10 @@ Dönüştürme ayarları: H.264 (Main profil), en fazla seçilen çözünürlük
 
 ## Sistem gereksinimleri
 
-- Windows 10 veya Windows 11 (64 bit)
+- **Windows** 10 veya 11 (64 bit) — uygulama ~55 MB; ilk açılışta yt-dlp + FFmpeg için ~400 MB boş alan
+- **Linux** — Ubuntu 22.04+, Debian 12+, Fedora, Arch, openSUSE vb. (X11 veya Wayland); kurulum ~400 MB
+- **macOS** 11 (Big Sur) veya üstü, Apple Silicon veya Intel; Homebrew ile kurulum ~600 MB (ffmpeg dahil)
 - İnternet bağlantısı
-- Uygulama ~55 MB; ilk açılışta yt-dlp + FFmpeg için ~400 MB boş alan
 
 ## Kaynaktan çalıştırma ve derleme
 
@@ -171,6 +196,7 @@ Tek dosyalık `.exe` derlemek için `build.bat` dosyasını çalıştırın; son
 | Belge | İçerik |
 |---|---|
 | [📖 Kullanım Kılavuzu](docs/KULLANIM-KILAVUZU.md) | Ekranın her bölümü, önizleme, indirme, kuyruk, ayarlar, güncelleme, ipuçları |
+| [🐧🍎 Linux ve macOS Kurulumu](docs/KURULUM-LINUX-MACOS.md) | Kurulum betikleri, güncelleme, kaldırma, dosya konumları, sorun giderme |
 | [❓ Sık Sorulan Sorular ve Sorun Giderme](docs/SSS.md) | Hata mesajları, SmartScreen uyarısı, önizleme ve güncelleme sorunları |
 | [⚙ Teknik Bilgi](docs/TEKNIK.md) | Mimari, dosya konumları, yt-dlp ayarları, güncelleme mekanizması, derleme |
 | [🔏 Dijital İmza Rehberi](docs/IMZALAMA.md) | İmza durumu (exe şu an imzasız) ve ileride imzalama altyapısı |

@@ -112,6 +112,14 @@ python_yolu() {
     return 1
 }
 
+ffmpeg_yolu() {  # PATH'te yoksa Homebrew'un kendi klasörüne bak (bağlanamamış olabilir)
+    if command -v ffmpeg >/dev/null 2>&1; then command -v ffmpeg; return 0; fi
+    if [ -n "$BREW" ] && [ -x "$("$BREW" --prefix)/opt/ffmpeg/bin/ffmpeg" ]; then
+        echo "$("$BREW" --prefix)/opt/ffmpeg/bin/ffmpeg"; return 0
+    fi
+    return 1
+}
+
 gereksinimler() {
     adim "Gereksinimler denetleniyor (Homebrew, Python, ffmpeg)"
     brew_bul
@@ -119,16 +127,19 @@ gereksinimler() {
     tamam "Homebrew: $BREW"
     local eksik=""
     python_yolu >/dev/null || eksik="$eksik $PY_FORMULA"
-    command -v ffmpeg >/dev/null 2>&1 || eksik="$eksik ffmpeg"
+    ffmpeg_yolu >/dev/null || eksik="$eksik ffmpeg"
     if [ -n "$eksik" ]; then
         bilgi "Kurulacak:$eksik"
         sor "Bunlar Homebrew ile kurulsun mu? (ffmpeg ilk kurulumda birkaç dakika sürebilir)" || hata "Gereksinimler olmadan kurulum yapılamaz."
+        # Sistemde başka yolla kurulmuş aynı adlı dosyalar varsa Homebrew paketi kurar ama /usr/local/bin'e
+        # bağlayamaz ve hata koduyla çıkar. Paket yine de kullanılabilir: doğrudan Homebrew klasöründen çağrılır.
         # shellcheck disable=SC2086
-        HOMEBREW_NO_AUTO_UPDATE=1 "$BREW" install $eksik
+        HOMEBREW_NO_AUTO_UPDATE=1 "$BREW" install $eksik || \
+            uyari "Homebrew bazı dosyaları bağlayamadı (sistemde aynı adlı dosyalar var); kurulan paketler doğrudan kullanılacak."
     fi
     python_yolu >/dev/null || hata "$PY_FORMULA kurulamadı."
-    command -v ffmpeg >/dev/null 2>&1 || hata "ffmpeg kurulamadı."
-    tamam "Python $("$(python_yolu)" -c 'import platform; print(platform.python_version())'), $(ffmpeg -version | head -n1 | cut -d' ' -f1-3)"
+    ffmpeg_yolu >/dev/null || hata "ffmpeg kurulamadı."
+    tamam "Python $("$(python_yolu)" -c 'import platform; print(platform.python_version())'), $("$(ffmpeg_yolu)" -version | head -n1 | cut -d' ' -f1-3)"
 }
 
 # ----------------------------------------------------------------------------------------- uygulama
@@ -216,8 +227,10 @@ simge_olustur() {  # indirici.png -> AppIcon.icns (macOS'un kendi araçlarıyla)
 
 uygulama_paketi() {
     adim "Uygulama paketi oluşturuluyor: ~/Applications/$BUNDLE_NAME.app"
-    local surum
+    local surum ekyol="/opt/homebrew/bin:/usr/local/bin"
     surum="$(sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' "$APP_DIR/core.py" | head -n1)"
+    [ -n "$BREW" ] || brew_bul
+    if [ -n "$BREW" ]; then ekyol="$("$BREW" --prefix)/opt/ffmpeg/bin:$("$BREW" --prefix)/bin:$ekyol"; fi
     rm -rf "$BUNDLE"
     mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
     cat > "$BUNDLE/Contents/Info.plist" <<EOF
@@ -245,7 +258,7 @@ EOF
 export VMI_KURULUM_BETIGI="$APP_DIR/install-macos.sh"
 export VMI_BASLATICI="$LAUNCHER"
 # Finder'dan açılan uygulamaların PATH'i kısadır: sanal ortam ve Homebrew öne eklenir
-export PATH="$VENV/bin:/opt/homebrew/bin:/usr/local/bin:\$PATH"
+export PATH="$VENV/bin:$ekyol:\$PATH"
 exec "$VENV/bin/python" "$APP_DIR/indirici.pyw" "\$@"
 EOF
     chmod +x "$LAUNCHER"
