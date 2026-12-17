@@ -3,11 +3,19 @@ rem Video Muzik Indirici - tek dosyalik exe derleme betigi
 rem Gereksinim: Python 3.9+ (pip ile PySide6, PyInstaller ve Pillow kurulur)
 rem Kod imzalama sertifikasi bagliysa exe otomatik imzalanir; yoksa imzasiz kalir (bkz. docs\IMZALAMA.md).
 rem Imzasiz cikmasin istiyorsaniz:  build.bat /imzazorunlu
+rem Python secimi: VMI_PYTHON ortam degiskeni (or. set VMI_PYTHON=py -3.10), yoksa py -3, yoksa PATH'teki python
+rem Paketler yalnizca eksikse kurulur; surum yukseltmek icin elle: %PY% -m pip install --upgrade pyside6
 cd /d "%~dp0"
-rem Python baslaticisi (py) varsa onu kullan; yoksa PATH'teki python
 set PY=python
 where py >nul 2>nul && set PY=py -3
-%PY% -m pip install --upgrade pyside6 pyinstaller pillow || goto :err
+if defined VMI_PYTHON set PY=%VMI_PYTHON%
+%PY% -c "import sys; print('Python', sys.version.split()[0], sys.executable)" || goto :err
+%PY% -m pip install pyside6 pyinstaller pillow || goto :err
+rem Qt yuklenemiyorsa PyInstaller Qt'siz (bozuk) bir exe uretir: once dogrula
+%PY% -c "import PySide6, PySide6.QtCore, PySide6.QtMultimedia, PySide6.QtSvg; print('PySide6', PySide6.__version__, 'yuklenebiliyor')" || (
+  echo HATA: PySide6 bu Python'da yuklenemiyor. Baska bir Python secin: set VMI_PYTHON=py -3.10
+  goto :err
+)
 %PY% make_icon.py || goto :err
 %PY% -m PyInstaller --noconfirm --onefile --windowed ^
   --name VideoMuzikIndirici ^
