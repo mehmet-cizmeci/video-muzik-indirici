@@ -9,6 +9,7 @@ Arayüz bu modüle yalnızca `events` kuyruğu üzerinden bağlanır.
 """
 import json
 import os
+import platform
 import queue
 import shutil
 import subprocess
@@ -19,14 +20,37 @@ import time
 APP_NAME = "Video Müzik İndirici"
 APP_VERSION = "2.1.0"
 APP_URL = "https://github.com/mehmet-cizmeci/video-muzik-indirici"
-CONFIG_DIR = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "VideoMuzikIndirici")
+IS_WIN = os.name == "nt"
+IS_MAC = sys.platform == "darwin"
+IS_LINUX = sys.platform.startswith("linux")
+EXE = ".exe" if IS_WIN else ""
+
+
+def _app_dirs():
+    """(ayar klasörü, araç klasörü). Windows: %APPDATA% / %LOCALAPPDATA%; macOS: ~/Library/Application Support;
+    Linux: XDG (~/.config ve ~/.local/share)."""
+    home = os.path.expanduser("~")
+    if IS_WIN:
+        return (os.path.join(os.environ.get("APPDATA", home), "VideoMuzikIndirici"),
+                os.path.join(os.environ.get("LOCALAPPDATA", home), "VideoMuzikIndirici", "bin"))
+    if IS_MAC:
+        base = os.path.join(home, "Library", "Application Support", "VideoMuzikIndirici")
+        return base, os.path.join(base, "bin")
+    cfg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
+    data = os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share")
+    return os.path.join(cfg, "VideoMuzikIndirici"), os.path.join(data, "VideoMuzikIndirici", "bin")
+
+
+CONFIG_DIR, BIN_DIR = _app_dirs()   # BIN_DIR: otomatik kurulan yt-dlp / ffmpeg (yazma izni gerektirmez)
 CONFIG_FILE = os.path.join(CONFIG_DIR, "settings.json")
 DEFAULT_DIR = os.path.join(os.path.expanduser("~"), "Downloads", "Video Muzik Indirici")
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
+# Alt süreçler: Windows'ta konsol penceresi açılmaz; Linux/macOS'ta yeni süreç grubunda başlar ki iptal edilince
+# yt-dlp'nin başlattığı ffmpeg de birlikte sonlansın.
+NOWIN = {"creationflags": CREATE_NO_WINDOW} if os.name == "nt" else {}
+PROC_KW = NOWIN if os.name == "nt" else {"start_new_session": True}
 FROZEN = getattr(sys, "frozen", False)
 APP_DIR = os.path.dirname(sys.executable if FROZEN else os.path.abspath(__file__))
-# otomatik kurulan yt-dlp / ffmpeg buraya iner (yazma izni gerektirmez)
-BIN_DIR = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "VideoMuzikIndirici", "bin")
 QUEUE_FILE = os.path.join(CONFIG_DIR, "queue.json")
 LOG_FILE = os.path.join(CONFIG_DIR, "indirici.log")
 FINAL = ("Tamamlandı", "Hata", "İptal edildi", "Duraklatıldı")
@@ -38,9 +62,16 @@ PERMANENT_ERRORS = (
     "members-only", "join this channel", "http error 404", "no video formats found",
     "requested format is not available", "account associated with this video has been terminated",
 )
-YTDLP_URL = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"
-FFMPEG_URL = ("https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/"
-              "ffmpeg-master-latest-win64-gpl.zip")
+_YT = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/"
+_FF = "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/"
+_ARM = platform.machine().lower() in ("aarch64", "arm64")
+if IS_WIN:
+    YTDLP_URL, FFMPEG_URL = _YT + "yt-dlp.exe", _FF + "ffmpeg-master-latest-win64-gpl.zip"
+elif IS_MAC:   # macOS için resmi hazır ffmpeg yok: kurulum betiği Homebrew ile kurar
+    YTDLP_URL, FFMPEG_URL = _YT + "yt-dlp_macos", ""
+else:
+    YTDLP_URL = _YT + ("yt-dlp_linux_aarch64" if _ARM else "yt-dlp_linux")
+    FFMPEG_URL = _FF + ("ffmpeg-master-latest-linuxarm64-gpl.tar.xz" if _ARM else "ffmpeg-master-latest-linux64-gpl.tar.xz")
 
 TYPES = ["Video + Ses", "Sadece Ses", "Sadece Video (sessiz)"]
 VIDEO_FORMATS = ["mp4", "mkv", "webm"]
@@ -89,19 +120,26 @@ def find_exe(name):
     path = shutil.which(name)
     if path:
         return path
-    local = os.environ.get("LOCALAPPDATA", "")
+    fn = name + EXE
     candidates = [
-        os.path.join(BIN_DIR, name + ".exe"),
-        os.path.join(local, "Microsoft", "WinGet", "Links", name + ".exe"),
-        os.path.join(APP_DIR, name + ".exe"),
+        os.path.join(BIN_DIR, fn),
+        os.path.join(APP_DIR, fn),
+        os.path.join(os.path.dirname(os.path.abspath(sys.executable)), fn),   # sanal ortam (venv/bin)
     ]
-    pkg_root = os.path.join(local, "Microsoft", "WinGet", "Packages")
-    if os.path.isdir(pkg_root):
-        for root, _dirs, files in os.walk(pkg_root):
-            if name + ".exe" in files:
-                candidates.append(os.path.join(root, name + ".exe"))
+    if IS_WIN:
+        local = os.environ.get("LOCALAPPDATA", "")
+        candidates.append(os.path.join(local, "Microsoft", "WinGet", "Links", fn))
+        pkg_root = os.path.join(local, "Microsoft", "WinGet", "Packages")
+        if os.path.isdir(pkg_root):
+            for root, _dirs, files in os.walk(pkg_root):
+                if fn in files:
+                    candidates.append(os.path.join(root, fn))
+    else:
+        # Finder/menüden açılan uygulamaların PATH'i kısadır; Homebrew ve yerel klasörlere de bak
+        candidates += [os.path.join(d, fn) for d in ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin",
+                                                     os.path.expanduser("~/.local/bin"))]
     for c in candidates:
-        if os.path.isfile(c):
+        if os.path.isfile(c) and (IS_WIN or os.access(c, os.X_OK)):
             return c
     return None
 
@@ -137,18 +175,36 @@ def install_tools(need_ytdlp, need_ffmpeg, report):
         return f
 
     if need_ytdlp:
-        download_file(YTDLP_URL, os.path.join(BIN_DIR, "yt-dlp.exe"), prog("yt-dlp"))
+        dest = os.path.join(BIN_DIR, "yt-dlp" + EXE)
+        download_file(YTDLP_URL, dest, prog("yt-dlp"))
+        if not IS_WIN:
+            os.chmod(dest, 0o755)
     if need_ffmpeg:
-        zpath = os.path.join(BIN_DIR, "ffmpeg.zip")
-        download_file(FFMPEG_URL, zpath, prog("ffmpeg"))
+        if not FFMPEG_URL:
+            raise RuntimeError("ffmpeg bulunamadı. Terminal'de şunu çalıştırın:  brew install ffmpeg\n"
+                               "(veya kurulum betiğini yeniden çalıştırın: install-macos.sh)")
+        arch = os.path.join(BIN_DIR, "ffmpeg-arsiv" + (".zip" if IS_WIN else ".tar.xz"))
+        download_file(FFMPEG_URL, arch, prog("ffmpeg"))
         report("ffmpeg arşivden çıkarılıyor…", None)
-        with zipfile.ZipFile(zpath) as z:
-            for member in z.namelist():
-                base = os.path.basename(member)
-                if base in ("ffmpeg.exe", "ffprobe.exe"):
-                    with z.open(member) as src, open(os.path.join(BIN_DIR, base), "wb") as dst:
-                        shutil.copyfileobj(src, dst)
-        os.remove(zpath)
+        wanted = {"ffmpeg" + EXE, "ffprobe" + EXE}
+        if IS_WIN:
+            with zipfile.ZipFile(arch) as z:
+                for member in z.namelist():
+                    base = os.path.basename(member)
+                    if base in wanted:
+                        with z.open(member) as src, open(os.path.join(BIN_DIR, base), "wb") as dst:
+                            shutil.copyfileobj(src, dst)
+        else:
+            import tarfile
+            with tarfile.open(arch, "r:xz") as t:
+                for m in t.getmembers():
+                    base = os.path.basename(m.name)
+                    if m.isfile() and base in wanted:
+                        out = os.path.join(BIN_DIR, base)
+                        with t.extractfile(m) as src, open(out, "wb") as dst:
+                            shutil.copyfileobj(src, dst)
+                        os.chmod(out, 0o755)
+        os.remove(arch)
     return find_exe("yt-dlp"), find_exe("ffmpeg")
 
 
@@ -277,7 +333,7 @@ def find_ffprobe(ffmpeg):
 def probe_media(ffprobe, path):
     """Dosyanın video/ses bilgilerini döner: vcodec, width, height, fps, pix_fmt, profile, acodec, duration."""
     r = subprocess.run([ffprobe, "-v", "error", "-show_streams", "-show_format", "-of", "json", path],
-                       capture_output=True, stdin=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW, timeout=120)
+                       capture_output=True, stdin=subprocess.DEVNULL, **NOWIN, timeout=120)
     if r.returncode != 0:
         raise RuntimeError(r.stderr.decode("utf-8", errors="replace").strip()[-300:] or "ffprobe okuyamadı")
     data = json.loads(r.stdout.decode("utf-8", errors="replace"))
@@ -341,7 +397,7 @@ def transcode(ffmpeg, src, dst, info, max_height=None, max_fps=None, mode="encod
     cmd += ["-c:a", "copy"] if info.get("acodec") == "aac" else ["-c:a", "aac", "-b:a", "128k", "-ac", "2"]
     cmd += ["-movflags", "+faststart", "-progress", "pipe:1", "-nostats", dst]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
-                            creationflags=CREATE_NO_WINDOW)
+                            **NOWIN)
     if on_proc:
         on_proc(proc)
     err_tail = []
@@ -492,9 +548,13 @@ class Downloader:
         p = job.proc
         if p and p.poll() is None:
             try:
-                subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)],
-                               creationflags=CREATE_NO_WINDOW, stdin=subprocess.DEVNULL,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if IS_WIN:
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)],
+                                   creationflags=CREATE_NO_WINDOW, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                else:   # yt-dlp kendi süreç grubunda; ffmpeg alt süreçleriyle birlikte sonlandır
+                    import signal
+                    os.killpg(os.getpgid(p.pid), signal.SIGKILL)
             except Exception:
                 p.kill()
 
@@ -637,7 +697,7 @@ class Downloader:
         job.last_out = time.time()
         proc = subprocess.Popen(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW,
+            stdin=subprocess.DEVNULL, **PROC_KW,
         )
         job.proc = proc
         if job.cancelled:  # başlatılırken iptal geldiyse
@@ -868,7 +928,7 @@ def describe(info):
 def ytdlp_version(ytdlp):
     try:
         return subprocess.run([ytdlp, "--version"], capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                              creationflags=CREATE_NO_WINDOW, timeout=30).stdout.strip()
+                              **NOWIN, timeout=30).stdout.strip()
     except Exception:
         return ""
 
@@ -876,7 +936,7 @@ def ytdlp_version(ytdlp):
 def update_ytdlp(ytdlp):
     """yt-dlp'yi günceller. (başarılı mı, mesaj) döner."""
     def run(cmd, timeout=300):
-        r = subprocess.run(cmd, capture_output=True, creationflags=CREATE_NO_WINDOW,
+        r = subprocess.run(cmd, capture_output=True, **NOWIN,
                            stdin=subprocess.DEVNULL, timeout=timeout)
         return r.returncode, (r.stdout + r.stderr).decode("utf-8", errors="replace")
 
@@ -885,6 +945,8 @@ def update_ytdlp(ytdlp):
         low = out.lower()
         if code == 0 and ("up to date" in low or "updated yt-dlp to" in low):
             return True, ("yt-dlp zaten güncel." if "up to date" in low else "yt-dlp güncellendi.")
+        if not IS_WIN:
+            return _update_ytdlp_posix(ytdlp, run, out)
         winget = shutil.which("winget")  # kendi kendini güncelleyemediyse (paket yöneticisiyle kurulmuş)
         if winget:
             code, out2 = run([winget, "upgrade", "--id", "yt-dlp.yt-dlp", "-e", "--silent",
@@ -899,10 +961,87 @@ def update_ytdlp(ytdlp):
         return False, str(e)
 
 
+def _update_ytdlp_posix(ytdlp, run, out):
+    """yt-dlp -U çalışmadıysa: kurulum betiğinin sanal ortamındaysa pip, Homebrew ile kurulduysa brew."""
+    here = os.path.dirname(os.path.abspath(ytdlp))
+    if here == os.path.dirname(os.path.abspath(sys.executable)):
+        code, out2 = run([sys.executable, "-m", "pip", "install", "--upgrade", "--disable-pip-version-check",
+                          "yt-dlp"], timeout=600)
+        if code == 0:
+            return True, ("yt-dlp zaten güncel." if "already satisfied" in out2.lower() and "successfully" not in
+                          out2.lower() else "yt-dlp güncellendi.")
+        return False, out2.strip()[-800:]
+    brew = shutil.which("brew") or next((b for b in ("/opt/homebrew/bin/brew", "/usr/local/bin/brew")
+                                         if os.path.isfile(b)), None)
+    if brew and ("Cellar" in os.path.realpath(ytdlp) or "homebrew" in os.path.realpath(ytdlp).lower()):
+        code, out2 = run([brew, "upgrade", "yt-dlp"], timeout=900)
+        if code == 0 or "already installed" in out2.lower():
+            return True, "yt-dlp Homebrew ile güncellendi / güncel."
+        return False, out2.strip()[-800:]
+    return False, (out.strip()[-600:] + "\n\nyt-dlp'yi kurduğunuz paket yöneticisiyle güncelleyin "
+                   "(ör. pipx upgrade yt-dlp) ya da kurulum betiğini yeniden çalıştırın.").strip()
+
+
+# ----------------------------------------------------------------- dosya / klasör açma ve uyku engelleme
+def open_path(path):
+    """Dosyayı veya klasörü işletim sisteminin varsayılan programıyla açar."""
+    if IS_WIN:
+        os.startfile(path)
+    elif IS_MAC:
+        subprocess.Popen(["open", path])
+    else:
+        subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def reveal_path(path):
+    """Dosyayı dosya yöneticisinde seçili gösterir (Linux'ta klasörünü açar)."""
+    if IS_WIN:
+        subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+    elif IS_MAC:
+        subprocess.Popen(["open", "-R", path])
+    else:
+        open_path(os.path.dirname(os.path.abspath(path)))
+
+
+class SleepInhibitor:
+    """İndirme sürerken otomatik uykuyu engeller. Windows: SetThreadExecutionState (çağıran iş parçacığı);
+    macOS: caffeinate; Linux: systemd-inhibit (yoksa sessizce hiçbir şey yapmaz)."""
+
+    def __init__(self):
+        self.proc = None
+        self.on = False
+
+    def set(self, on):
+        if on == self.on:
+            return
+        self.on = on
+        try:
+            if IS_WIN:
+                import ctypes
+                ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 if on else 0))
+                return
+            if not on:
+                if self.proc and self.proc.poll() is None:
+                    self.proc.terminate()
+                self.proc = None
+                return
+            if IS_MAC:
+                cmd = ["caffeinate", "-i", "-w", str(os.getpid())]
+            elif shutil.which("systemd-inhibit"):
+                cmd = ["systemd-inhibit", "--what=idle:sleep", f"--who={APP_NAME}", "--why=İndirme sürüyor",
+                       "--mode=block", "sleep", "infinity"]
+            else:
+                return
+            self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.DEVNULL)
+        except Exception:
+            self.proc = None
+
+
 # ----------------------------------------------------------------- önizleme
 def _run_json(cmd, timeout=90):
     r = subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL,
-                       creationflags=CREATE_NO_WINDOW, timeout=timeout)
+                       **NOWIN, timeout=timeout)
     if r.returncode != 0:
         err = r.stderr.decode("utf-8", errors="replace").strip().splitlines()
         msg = next((l[6:].strip() for l in reversed(err) if l.startswith("ERROR:")), err[-1] if err else "")
@@ -951,7 +1090,7 @@ def stream_url(ytdlp, url, audio_only):
     """Önizleme için doğrudan oynatılabilir tek bir akış adresi döner."""
     fmt = "ba[ext=m4a]/ba/b" if audio_only else "18/b[height<=480][vcodec!=none][acodec!=none]/b[vcodec!=none][acodec!=none]/b"
     r = subprocess.run([ytdlp, url, "-g", "-f", fmt, "--no-playlist", "--no-warnings", "--ignore-config"],
-                       capture_output=True, stdin=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW, timeout=90)
+                       capture_output=True, stdin=subprocess.DEVNULL, **NOWIN, timeout=90)
     lines = r.stdout.decode("utf-8", errors="replace").split()
     if r.returncode != 0 or not lines:
         err = r.stderr.decode("utf-8", errors="replace").strip().splitlines()
@@ -1048,6 +1187,39 @@ def apply_app_update(new_path):
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"   # yeni süreç kendi geçici klasörünü açsın
     subprocess.Popen([current, "--guncellendi"], env=env, close_fds=True,
                      creationflags=0x00000008 | 0x00000200)  # DETACHED_PROCESS | NEW_PROCESS_GROUP
+
+
+# Linux/macOS: kurulum betiği uygulamayı sanal ortama kurar; başlatıcı betiğin yerini bu değişkenlerle bildirir.
+INSTALLER = os.environ.get("VMI_KURULUM_BETIGI", "")
+LAUNCHER = os.environ.get("VMI_BASLATICI", "")
+
+
+def self_update_mode():
+    """'exe' (Windows exe'si kendini değiştirir), 'installer' (Linux/macOS kurulum betiği) veya None (elle)."""
+    if FROZEN and IS_WIN:
+        return "exe"
+    if not IS_WIN and INSTALLER and os.path.isfile(INSTALLER) and LAUNCHER:
+        return "installer"
+    return None
+
+
+def update_via_installer(tag, on_line):
+    """Kurulum betiğini güncelleme kipinde çalıştırır (sudo istemez, soru sormaz). Hata olursa RuntimeError."""
+    proc = subprocess.Popen(["bash", INSTALLER, "--guncelle", "--surum", tag], stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+    tail = []
+    for raw in proc.stdout:
+        line = raw.decode("utf-8", errors="replace").rstrip()
+        if line:
+            tail = (tail + [line])[-15:]
+            on_line(line)
+    if proc.wait() != 0:
+        raise RuntimeError("Güncelleme betiği başarısız oldu:\n" + "\n".join(tail))
+
+
+def restart_via_launcher():
+    subprocess.Popen([LAUNCHER, "--guncellendi"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 def cleanup_old_update():

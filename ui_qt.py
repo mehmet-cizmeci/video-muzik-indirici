@@ -45,6 +45,21 @@ G = dict(download=0xE896, play=0xE768, pause=0xE769, stop=0xE71A, cancel=0xE711,
          history=0xE81C, page=0xE8A5, globe=0xE774, convert=0xE8AB, add=0xE710)
 
 ICON_FONT = "Segoe MDL2 Assets"
+# Windows'ta ikonlar Windows'un ikon yazı tipinden çizilir. Linux/macOS'ta bu yazı tipi yoktur: aynı ikonlar
+# icons/ klasöründeki Lucide SVG'lerinden (ISC lisansı) çizilir. VMI_IKONLAR=svg ile Windows'ta da denenebilir.
+ICON_MODE = "font"
+UI_FONT = "Segoe UI"
+SVG_DIR = os.path.join(RES_DIR, "icons")
+SVG_NAMES = dict(download="download", play="play", pause="pause", stop="square", cancel="x", folder="folder",
+                 folder_open="folder-open", refresh="rotate-cw", sync="refresh-cw", settings="settings",
+                 paste="clipboard-paste", delete="trash-2", info="info", check="check", error="circle-alert",
+                 audio="music", video="video", silent="clapperboard", search="search", file="file",
+                 volume="volume-2", mute="volume-x", list="library", clear="x", copy="copy",
+                 warning="triangle-alert", moon="moon", sun="sun", cloud="cloud-download", help="circle-help",
+                 chevron="chevron-down", link="link", view="eye", history="history", page="file-text",
+                 globe="globe", convert="arrow-left-right", add="plus")
+CP2NAME = {cp: name for name, cp in G.items()}
+_svg_cache = {}
 
 
 def _status_color(t, status):
@@ -63,8 +78,34 @@ def _status_color(t, status):
     return t["text"]
 
 
+def _svg_pixmap(cp, color, px, dpr):
+    from PySide6.QtCore import QByteArray
+    from PySide6.QtSvg import QSvgRenderer
+    name = SVG_NAMES.get(CP2NAME.get(cp, ""), "circle-help")
+    if name not in _svg_cache:
+        try:
+            with open(os.path.join(SVG_DIR, name + ".svg"), encoding="utf-8") as f:
+                _svg_cache[name] = f.read()
+        except OSError:
+            _svg_cache[name] = ""
+    pm = QPixmap(int(px * dpr), int(px * dpr))
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.transparent)
+    data = _svg_cache[name].replace("currentColor", QColor(color).name())
+    r = QSvgRenderer(QByteArray(data.encode("utf-8")))
+    if r.isValid():
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        m = px * 0.08
+        r.render(p, QRectF(m, m, px - 2 * m, px - 2 * m))
+        p.end()
+    return pm
+
+
 def glyph_pixmap(cp, color, px=18):
     dpr = QGuiApplication.primaryScreen().devicePixelRatio() if QGuiApplication.primaryScreen() else 1.0
+    if ICON_MODE == "svg":
+        return _svg_pixmap(cp, color, px, dpr)
     pm = QPixmap(int(px * dpr), int(px * dpr))
     pm.setDevicePixelRatio(dpr)
     pm.fill(Qt.transparent)
@@ -86,7 +127,8 @@ def glyph_icon(cp, color, px=18):
 def build_qss(t, check_png, chev_png):
     c = dict(t, check=check_png.replace("\\", "/"), chev=chev_png.replace("\\", "/"))
     return """
-    QWidget {{ color: {text}; font-family: "Segoe UI Variable Text", "Segoe UI"; font-size: 10pt; }}
+    QWidget {{ color: {text}; font-family: "Segoe UI Variable Text", "Segoe UI", ".AppleSystemUIFont", "Helvetica Neue", "Ubuntu",
+                  "Cantarell", "Noto Sans", "DejaVu Sans", sans-serif; font-size: 10pt; }}
     QMainWindow, QWidget#root, QDialog {{ background: {bg}; }}
     QFrame#card {{ background: {card}; border: 1px solid {border}; border-radius: 14px; }}
     QLabel {{ background: transparent; }}
@@ -246,12 +288,9 @@ class MediaView(QWidget):
             w, h = sp.width() / sp.devicePixelRatio(), sp.height() / sp.devicePixelRatio()
             p.drawPixmap(int((r.width() - w) / 2), int((r.height() - h) / 2), sp)
         elif self.placeholder:
-            f = QFont(ICON_FONT)
-            f.setPixelSize(44)
-            p.setFont(f)
+            p.drawPixmap(r.width() // 2 - 24, r.height() // 2 - 58, glyph_pixmap(G["view"], self.theme["muted"], 48))
             p.setPen(QColor(self.theme["muted"]))
-            p.drawText(QRect(0, r.height() // 2 - 60, r.width(), 56), Qt.AlignCenter, chr(G["view"]))
-            f2 = QFont("Segoe UI")
+            f2 = QFont(UI_FONT)
             f2.setPointSizeF(10)
             p.setFont(f2)
             p.drawText(QRect(20, r.height() // 2 + 4, r.width() - 40, 60), Qt.AlignHCenter | Qt.TextWordWrap,
@@ -262,13 +301,9 @@ class MediaView(QWidget):
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(0, 0, 0, 140))
             p.drawEllipse(QRectF(cx - d / 2, cy - d / 2, d, d))
-            f = QFont(ICON_FONT)
-            f.setPixelSize(26)
-            p.setFont(f)
-            p.setPen(QColor("white"))
-            p.drawText(QRectF(cx - d / 2 + 3, cy - d / 2, d, d), Qt.AlignCenter, chr(G["play"]))
+            p.drawPixmap(int(cx - 14 + 2), int(cy - 14), glyph_pixmap(G["play"], "white", 28))
         if self.badge:
-            f = QFont("Segoe UI")
+            f = QFont(UI_FONT)
             f.setPointSizeF(9)
             f.setBold(True)
             p.setFont(f)
@@ -396,7 +431,7 @@ class UpdateDialog(QDialog):
         self.page.clicked.connect(lambda: webbrowser.open(info["page"]))
         self.later.clicked.connect(self.reject)
         self.go.clicked.connect(self._go)
-        if not FROZEN:
+        if core.self_update_mode() is None:
             self.go.setText("  İndirme sayfasını aç")
 
     def _skip(self):
@@ -406,7 +441,7 @@ class UpdateDialog(QDialog):
         self.reject()
 
     def _go(self):
-        if not FROZEN:
+        if core.self_update_mode() is None:
             webbrowser.open(self.info["page"])
             self.accept()
             return
@@ -511,8 +546,8 @@ class SettingsDialog(QDialog):
         close.clicked.connect(self.accept)
         self.b_yt.clicked.connect(lambda: win.update_ytdlp(auto=False))
         self.b_app.clicked.connect(lambda: win.check_app_update(manual=True))
-        b_log.clicked.connect(lambda: os.path.exists(LOG_FILE) and os.startfile(LOG_FILE))
-        b_cfg.clicked.connect(lambda: (os.makedirs(CONFIG_DIR, exist_ok=True), os.startfile(CONFIG_DIR)))
+        b_log.clicked.connect(lambda: os.path.exists(LOG_FILE) and core.open_path(LOG_FILE))
+        b_cfg.clicked.connect(lambda: (os.makedirs(CONFIG_DIR, exist_ok=True), core.open_path(CONFIG_DIR)))
         b_help.clicked.connect(lambda: webbrowser.open(APP_URL + "/blob/main/docs/KULLANIM-KILAVUZU.md"))
 
     def accept(self):
@@ -782,9 +817,9 @@ class ConverterDialog(QDialog):
         if j.status == "Hata":
             QMessageBox.warning(self, "Dönüştürme hatası", f"{j.src}\n\n{j.error}")
         elif j.dst and os.path.exists(j.dst):
-            subprocess.Popen(["explorer", "/select,", os.path.normpath(j.dst)])
+            core.reveal_path(j.dst)
         elif os.path.exists(j.src):
-            subprocess.Popen(["explorer", "/select,", os.path.normpath(j.src)])
+            core.reveal_path(j.src)
 
     # ---- işlemler
     def _opts(self):
@@ -854,7 +889,7 @@ class ConverterDialog(QDialog):
                 return
             out = os.path.dirname(src) if done else os.path.join(os.path.dirname(src), core.CONV_SUBDIR)
         if os.path.isdir(out):
-            os.startfile(out)
+            core.open_path(out)
         else:
             self.win.toast("Çıktı klasörü henüz oluşmadı")
 
@@ -934,7 +969,7 @@ class MainWindow(QMainWindow):
         self._conv_dlg = None
 
         self.setWindowTitle(f"{APP_NAME} {APP_VERSION}")
-        self.setWindowIcon(QIcon(os.path.join(RES_DIR, "indirici.ico")))
+        self.setWindowIcon(QIcon(os.path.join(RES_DIR, "indirici.ico" if os.name == "nt" else "indirici.png")))
         self.resize(1320, 860)
         self.setMinimumSize(1040, 700)
         self.setAcceptDrops(True)
@@ -1501,7 +1536,7 @@ class MainWindow(QMainWindow):
     def _open_path(self, path):
         try:
             os.makedirs(path, exist_ok=True)
-            os.startfile(path)
+            core.open_path(path)
         except OSError:
             pass
 
@@ -1633,7 +1668,7 @@ class MainWindow(QMainWindow):
             m.addAction(a)
 
         act("Önizle (oynat)", G["play"], lambda: self._preview_local(j) if done else self._preview_url(j.url))
-        act("Dosyayı aç", G["file"], lambda: os.startfile(j.file), bool(done))
+        act("Dosyayı aç", G["file"], lambda: core.open_path(j.file), bool(done))
         act("Klasörde göster", G["folder_open"], lambda: self._show_in_folder(j))
         m.addSeparator()
         act("İptal et", G["cancel"], self._cancel_selected, j.status not in FINAL)
@@ -1648,7 +1683,7 @@ class MainWindow(QMainWindow):
 
     def _show_in_folder(self, j):
         if j.file and os.path.exists(j.file):
-            subprocess.Popen(["explorer", "/select,", os.path.normpath(j.file)])
+            core.reveal_path(j.file)
         else:
             self._open_path(j.opts["folder"])
 
@@ -1906,6 +1941,10 @@ class MainWindow(QMainWindow):
                 elif kind == "app_dl_progress":
                     if self._update_dlg:
                         self._update_dlg.progress(*data)
+                elif kind == "app_dl_line":
+                    if self._update_dlg:
+                        self._update_dlg.bar.setRange(0, 0)
+                        self._update_dlg.lbl.setText(data[:140])
                 elif kind == "app_dl":
                     self._on_app_downloaded(*data)
         except queue.Empty:
@@ -1951,14 +1990,9 @@ class MainWindow(QMainWindow):
         self.toast_timer.start(ms)
 
     def _keep_awake(self, on):
-        if os.name != "nt" or self._awake == on:
-            return
-        self._awake = on
-        try:
-            import ctypes
-            ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 if on else 0))
-        except Exception:
-            pass
+        if not hasattr(self, "_sleep"):
+            self._sleep = core.SleepInhibitor()
+        self._sleep.set(bool(on))
 
     # ---------------------------------------------------------- kalıcı kuyruk
     def _save_queue(self):
@@ -2100,6 +2134,10 @@ class MainWindow(QMainWindow):
     def start_app_download(self, info, dlg):
         def work():
             try:
+                if core.self_update_mode() == "installer":
+                    core.update_via_installer(info["tag"], lambda line: self.events.put(("app_dl_line", line)))
+                    self.events.put(("app_dl", (True, None)))
+                    return
                 path = core.download_app_update(info, lambda d, t: self.events.put(("app_dl_progress", (d, t))))
                 self.events.put(("app_dl", (True, path)))
             except Exception as e:  # noqa: BLE001
@@ -2123,7 +2161,10 @@ class MainWindow(QMainWindow):
             return
         self._shutdown_jobs()
         try:
-            core.apply_app_update(res)
+            if core.self_update_mode() == "installer":
+                core.restart_via_launcher()
+            else:
+                core.apply_app_update(res)
         except Exception as e:  # noqa: BLE001
             QMessageBox.critical(self, APP_NAME, f"Güncelleme uygulanamadı:\n{e}")
             return
@@ -2197,7 +2238,7 @@ class MainWindow(QMainWindow):
 
 def create_app(argv=None):
     """QApplication'ı oluşturur ve ikon yazı tipini seçer (Windows 11: Fluent, Windows 10: MDL2)."""
-    global ICON_FONT
+    global ICON_FONT, ICON_MODE, UI_FONT
     if os.name == "nt":
         try:
             import ctypes
@@ -2206,8 +2247,14 @@ def create_app(argv=None):
             pass
     app = QApplication.instance() or QApplication(argv or sys.argv)
     app.setApplicationName(APP_NAME)
+    if sys.platform.startswith("linux"):
+        app.setDesktopFileName("video-muzik-indirici")   # GNOME/KDE'de görev çubuğu simgesi için
+    if os.name != "nt":
+        app.setWindowIcon(QIcon(os.path.join(RES_DIR, "indirici.png")))   # macOS Dock / Linux görev çubuğu
     fams = QFontDatabase.families()
     ICON_FONT = "Segoe Fluent Icons" if "Segoe Fluent Icons" in fams else "Segoe MDL2 Assets"
+    ICON_MODE = "font" if (os.name == "nt" and ICON_FONT in fams and os.environ.get("VMI_IKONLAR") != "svg") else "svg"
+    UI_FONT = "Segoe UI" if os.name == "nt" else app.font().family()
     return app
 
 

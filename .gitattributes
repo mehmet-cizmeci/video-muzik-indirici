@@ -1,0 +1,4 @@
+# Kabuk betikleri Linux/macOS'ta çalışır: Windows'ta da her zaman LF satır sonuyla saklanır ve çıkarılır
+*.sh text eol=lf
+*.svg text eol=lf
+*.bat text eol=crlf

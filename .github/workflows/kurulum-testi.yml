@@ -1,0 +1,122 @@
+# Linux ve macOS kurulum betiklerini gerçek makinelerde sınar:
+# kurulum → başlatıcı/menü kaydı → kurulan uygulamanın testi (indirme, iptal, pencere, ekran görüntüsü)
+# → güncelleme kipi → GitHub'dan (bu dal) kurulum → kaldırma.
+name: Kurulum testi (Linux / macOS)
+
+on:
+  push:
+    paths:
+      - "install-*.sh"
+      - "core.py"
+      - "ui_qt.py"
+      - "indirici.pyw"
+      - "icons/**"
+      - "tools/kurulum_testi.py"
+      - ".github/workflows/kurulum-testi.yml"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Kurulum (gözetimsiz, bu çalışma kopyasından)
+        run: bash install-linux.sh --evet --kaynak "$GITHUB_WORKSPACE"
+
+      - name: Başlatıcı ve uygulama menüsü kaydı
+        run: |
+          test -x ~/.local/bin/video-muzik-indirici
+          test -f ~/.local/share/applications/video-muzik-indirici.desktop
+          test -f ~/.local/share/icons/hicolor/512x512/apps/video-muzik-indirici.png
+          desktop-file-validate ~/.local/share/applications/video-muzik-indirici.desktop || true
+          cat ~/.local/bin/video-muzik-indirici
+
+      - name: Kurulan uygulamanın testi
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          source <(grep '^export VMI_' ~/.local/bin/video-muzik-indirici)
+          ~/.local/share/video-muzik-indirici/venv/bin/python tools/kurulum_testi.py \
+            ~/.local/share/video-muzik-indirici/uygulama "ekran-${{ matrix.os }}.png"
+
+      - name: Güncelleme kipi (uygulama içi "Şimdi güncelle")
+        run: bash ~/.local/share/video-muzik-indirici/uygulama/install-linux.sh --guncelle --kaynak "$GITHUB_WORKSPACE"
+
+      - name: GitHub'dan kurulum (bu dal)
+        if: github.event_name == 'push'
+        run: bash install-linux.sh --evet --dal "${GITHUB_REF_NAME}"
+
+      - name: Kaldırma
+        run: |
+          bash ~/.local/share/video-muzik-indirici/uygulama/install-linux.sh --kaldir --evet
+          test ! -e ~/.local/bin/video-muzik-indirici
+          test ! -e ~/.local/share/video-muzik-indirici
+          test ! -e ~/.local/share/applications/video-muzik-indirici.desktop
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ekran-${{ matrix.os }}
+          path: ekran-*.png
+          if-no-files-found: ignore
+
+  macos:
+    name: macOS (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Kurulum (gözetimsiz, bu çalışma kopyasından)
+        run: bash install-macos.sh --evet --kaynak "$GITHUB_WORKSPACE"
+
+      - name: Uygulama paketi (.app)
+        run: |
+          B="$HOME/Applications/Video Muzik Indirici.app"
+          test -x "$B/Contents/MacOS/video-muzik-indirici"
+          plutil -lint "$B/Contents/Info.plist"
+          ls -la "$B/Contents/Resources"
+          test -f "$B/Contents/Resources/AppIcon.icns"
+          cat "$B/Contents/MacOS/video-muzik-indirici"
+
+      - name: Kurulan uygulamanın testi
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          B="$HOME/Applications/Video Muzik Indirici.app/Contents/MacOS/video-muzik-indirici"
+          eval "$(grep '^export ' "$B")"
+          A="$HOME/Library/Application Support/VideoMuzikIndirici/kurulum"
+          "$A/venv/bin/python" tools/kurulum_testi.py "$A/uygulama" "ekran-macos.png"
+
+      - name: Güncelleme kipi (uygulama içi "Şimdi güncelle")
+        run: bash "$HOME/Library/Application Support/VideoMuzikIndirici/kurulum/uygulama/install-macos.sh" --guncelle --kaynak "$GITHUB_WORKSPACE"
+
+      - name: GitHub'dan kurulum (bu dal)
+        if: github.event_name == 'push'
+        run: bash install-macos.sh --evet --dal "${GITHUB_REF_NAME}"
+
+      - name: Kaldırma
+        run: |
+          bash "$HOME/Library/Application Support/VideoMuzikIndirici/kurulum/uygulama/install-macos.sh" --kaldir --evet
+          test ! -e "$HOME/Applications/Video Muzik Indirici.app"
+          test ! -e "$HOME/Library/Application Support/VideoMuzikIndirici/kurulum"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ekran-macos
+          path: ekran-*.png
+          if-no-files-found: ignore
